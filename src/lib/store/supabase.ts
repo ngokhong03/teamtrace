@@ -35,6 +35,9 @@ const toMember = (r: any): Member => ({
   pinHash: r.pin_hash ?? null,
   failedAttempts: r.failed_attempts ?? 0,
   lockedUntil: r.locked_until ?? null,
+  userId: r.user_id ?? null,
+  email: r.email ?? "",
+  avatarUrl: r.avatar_url ?? "",
 });
 
 const toLog = (r: any): WorkLog => ({
@@ -151,6 +154,9 @@ export function createSupabaseStore(url: string, serviceKey: string): Store {
           is_leader: input.isLeader,
           token: randomBytes(24).toString("hex"),
           pin_hash: input.pinHash,
+          user_id: input.userId ?? null,
+          email: input.email ?? "",
+          avatar_url: input.avatarUrl ?? "",
         })
         .select()
         .single();
@@ -162,6 +168,9 @@ export function createSupabaseStore(url: string, serviceKey: string): Store {
       if (patch.pinHash !== undefined) row.pin_hash = patch.pinHash;
       if (patch.failedAttempts !== undefined) row.failed_attempts = patch.failedAttempts;
       if (patch.lockedUntil !== undefined) row.locked_until = patch.lockedUntil;
+      if (patch.userId !== undefined) row.user_id = patch.userId;
+      if (patch.email !== undefined) row.email = patch.email;
+      if (patch.avatarUrl !== undefined) row.avatar_url = patch.avatarUrl;
       const res = await db.from("members").update(row).eq("project_id", projectId).eq("id", memberId);
       check({ data: true, error: res.error }, "updateMember");
     },
@@ -183,6 +192,57 @@ export function createSupabaseStore(url: string, serviceKey: string): Store {
         .maybeSingle();
       const row = check(res, "findMemberByStudentId");
       return row ? toMember(row) : null;
+    },
+
+    async findMemberByUserId(projectId, userId) {
+      if (!/^[0-9a-f-]{36}$/i.test(userId)) return null;
+      const res = await db
+        .from("members")
+        .select("*")
+        .eq("project_id", projectId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      const row = check(res, "findMemberByUserId");
+      return row ? toMember(row) : null;
+    },
+
+    async listUserProjects(userId) {
+      if (!/^[0-9a-f-]{36}$/i.test(userId)) return [];
+      const mRes = await db
+        .from("members")
+        .select("id,project_id,token,name,student_id,is_leader,avatar_url,joined_at")
+        .eq("user_id", userId)
+        .order("joined_at", { ascending: false });
+      const memberRows = check(mRes, "listUserProjects:members") as any[];
+      if (!memberRows.length) return [];
+
+      const projectIds = Array.from(new Set(memberRows.map((r) => r.project_id as string)));
+      const pRes = await db
+        .from("projects")
+        .select("id,code,name,course,deadline")
+        .in("id", projectIds);
+      const projectRows = check(pRes, "listUserProjects:projects") as any[];
+      const projMap = new Map<string, any>(projectRows.map((p) => [p.id as string, p]));
+
+      return memberRows.flatMap((r) => {
+        const proj = projMap.get(r.project_id as string);
+        if (!proj) return [];
+        return [
+          {
+            code: proj.code as string,
+            projectName: proj.name as string,
+            course: (proj.course ?? "") as string,
+            deadline: (proj.deadline ?? "") as string,
+            memberId: r.id as string,
+            token: r.token as string,
+            name: r.name as string,
+            studentId: r.student_id as string,
+            isLeader: Boolean(r.is_leader),
+            avatarUrl: (r.avatar_url ?? "") as string,
+            joinedAt: r.joined_at as string,
+          },
+        ];
+      });
     },
 
     async listMembers(projectId) {

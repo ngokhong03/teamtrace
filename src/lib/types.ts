@@ -32,16 +32,37 @@ export interface Member {
   token: string;
   isLeader: boolean;
   joinedAt: string;
-  /** "salt:hash" (scrypt). null = tài khoản cũ chưa có PIN, sẽ được đặt PIN ở lần vào lại. */
+  /** "salt:hash" (scrypt). null = chưa đặt PIN (tài khoản cũ hoặc đăng ký qua Google). */
   pinHash: string | null;
   failedAttempts: number;
   lockedUntil: string | null;
+  /** ID tài khoản Supabase Auth (Google) đã liên kết, null nếu chỉ dùng PIN. */
+  userId: string | null;
+  email: string;
+  avatarUrl: string;
 }
 
 export interface MemberPatch {
   pinHash?: string;
   failedAttempts?: number;
   lockedUntil?: string | null;
+  userId?: string | null;
+  email?: string;
+  avatarUrl?: string;
+}
+
+export interface UserProjectSummary {
+  code: string;
+  projectName: string;
+  course: string;
+  deadline: string;
+  memberId: string;
+  token: string;
+  name: string;
+  studentId: string;
+  isLeader: boolean;
+  avatarUrl: string;
+  joinedAt: string;
 }
 
 export interface WorkLog {
@@ -219,11 +240,21 @@ export interface Store {
 
   addMember(
     projectId: string,
-    input: { name: string; studentId: string; isLeader: boolean; pinHash: string }
+    input: {
+      name: string;
+      studentId: string;
+      isLeader: boolean;
+      pinHash: string | null;
+      userId?: string | null;
+      email?: string;
+      avatarUrl?: string;
+    }
   ): Promise<Member>;
   updateMember(projectId: string, memberId: string, patch: MemberPatch): Promise<void>;
   getMember(projectId: string, memberId: string): Promise<Member | null>;
   findMemberByStudentId(projectId: string, studentId: string): Promise<Member | null>;
+  findMemberByUserId(projectId: string, userId: string): Promise<Member | null>;
+  listUserProjects(userId: string): Promise<UserProjectSummary[]>;
   listMembers(projectId: string): Promise<Member[]>;
 
   addLog(input: Omit<WorkLog, "id" | "createdAt" | "evidenceExcerpt">, evidenceText: string): Promise<WorkLog>;
@@ -263,11 +294,20 @@ export interface PublicMember {
   name: string;
   studentId: string;
   isLeader: boolean;
+  avatarUrl?: string;
 }
 
 export interface StateResponse {
   project: { code: string; name: string; course: string; deadline: string; createdAt: string };
-  me: { id: string; name: string; studentId: string; isLeader: boolean; submitted: boolean };
+  me: {
+    id: string;
+    name: string;
+    studentId: string;
+    isLeader: boolean;
+    submitted: boolean;
+    avatarUrl?: string;
+    linkedGoogle?: boolean;
+  };
   members: PublicMember[];
   /** Chỉ con số tổng – không lộ ai đã/chưa nộp đánh giá */
   submittedCount: number;

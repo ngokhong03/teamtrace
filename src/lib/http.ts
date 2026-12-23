@@ -3,7 +3,11 @@ import { getStore } from "./store";
 import type { Member, Project } from "./types";
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+    public extra?: Record<string, unknown>
+  ) {
     super(message);
   }
 }
@@ -22,7 +26,7 @@ export function route<P extends Record<string, string> = Record<string, never>>(
       return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
       if (e instanceof HttpError) {
-        return NextResponse.json({ error: e.message }, { status: e.status });
+        return NextResponse.json({ error: e.message, ...(e.extra ?? {}) }, { status: e.status });
       }
       console.error(e);
       const msg = e instanceof Error ? e.message : "Lỗi máy chủ";

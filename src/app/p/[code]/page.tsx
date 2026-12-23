@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { CalendarClock, CheckCircle2, ClipboardList, Clock, Copy, Share2, Target, Users } from "lucide-react";
+import { CalendarClock, CheckCircle2, ClipboardList, Clock, Cloud, Share2, Target, Users } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
 import { useProject } from "@/components/ProjectProvider";
 import Timeline from "@/components/Timeline";
 import HoursChart from "@/components/HoursChart";
 import { MyTasksCard, TeamTasksCard } from "@/components/Tasks";
 import AdSlot from "@/components/AdSlot";
 import { Alert, Avatar, Badge, Button, Card, CopyFallback, PageTitle, copyText } from "@/components/ui";
+import { api } from "@/lib/client";
 import { hasLink, taskUnits } from "@/lib/scoring";
-import { fmtNum, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
 
 function Stat({ icon: Icon, label, value, sub }: { icon: typeof Users; label: string; value: string; sub?: string }) {
   return (
@@ -25,11 +27,28 @@ function Stat({ icon: Icon, label, value, sub }: { icon: typeof Users; label: st
 }
 
 export default function OverviewPage() {
-  const { code, data } = useProject();
+  const { code, session, data, refresh } = useProject();
+  const { user: googleUser, enabled: googleEnabled, signInWithGoogle } = useAuth();
   const [copied, setCopied] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [fallback, setFallback] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
+  const [linkMsg, setLinkMsg] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const nameOf = (id: string) => data.members.find((m) => m.id === id)?.name ?? "Thành viên";
+
+  async function linkCurrentGoogle() {
+    setLinking(true);
+    setLinkMsg(null);
+    try {
+      await api(`/api/projects/${code}/link-google`, { method: "POST", session });
+      await refresh();
+      setLinkMsg({ tone: "success", text: "Đã liên kết Google thành công — dự án sẽ đồng bộ trên mọi thiết bị." });
+    } catch (err) {
+      setLinkMsg({ tone: "error", text: err instanceof Error ? err.message : "Không liên kết được Google." });
+    } finally {
+      setLinking(false);
+    }
+  }
 
   const approvedTasks = data.tasks.filter((t) => t.status === "done" && t.approval === "approved").length;
   const approvedPct = data.tasks.length ? Math.round((approvedTasks / data.tasks.length) * 100) : 0;
@@ -74,6 +93,35 @@ export default function OverviewPage() {
         </div>
       )}
 
+      {googleEnabled && !data.me.linkedGoogle && (
+        <div className="mb-4 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-3.5 sm:flex sm:items-center sm:justify-between sm:gap-3">
+          <div className="flex items-start gap-2.5 text-sm text-indigo-950">
+            <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+            <p>
+              {googleUser
+                ? `Liên kết tài khoản Google (${googleUser.email}) để đồng bộ dự án này trên mọi thiết bị và vào lại 1 chạm không cần PIN.`
+                : "Đăng nhập Google để đồng bộ dự án này lên mọi thiết bị và không cần nhớ mã PIN."}
+            </p>
+          </div>
+          <div className="mt-2.5 shrink-0 sm:mt-0">
+            {googleUser ? (
+              <Button size="sm" loading={linking} onClick={linkCurrentGoogle}>
+                Liên kết Google ngay
+              </Button>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => void signInWithGoogle(`/p/${code}`)}>
+                Đăng nhập Google
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {linkMsg && (
+        <div className="mb-4">
+          <Alert tone={linkMsg.tone}>{linkMsg.text}</Alert>
+        </div>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -87,7 +135,7 @@ export default function OverviewPage() {
             </Button>
           </div>
           <p className="mt-2 text-sm text-slate-500">
-            Gửi link hoặc mã này cho thành viên – họ nhập Tên, Mã sinh viên và tự đặt mã PIN là vào được.
+            Gửi link hoặc mã này cho thành viên – chỉ cần nhập Mã SV/NV (hoặc đăng nhập Google để đồng bộ & vào 1 chạm không cần PIN).
           </p>
           {fallback && (
             <div className="mt-3">
@@ -130,7 +178,7 @@ export default function OverviewPage() {
           <ul className="space-y-3">
             {data.members.map((m) => (
               <li key={m.id} className="flex items-center gap-3">
-                <Avatar name={m.name} size={34} />
+                <Avatar name={m.name} src={m.avatarUrl} size={34} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-slate-900">
                     {m.name} {m.id === data.me.id && <span className="text-slate-400">(bạn)</span>}

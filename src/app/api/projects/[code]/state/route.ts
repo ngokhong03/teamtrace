@@ -33,9 +33,17 @@ export const GET = route(async (req: Request, p: { code: string }): Promise<Stat
       studentId: member.studentId,
       isLeader: member.isLeader,
       submitted: submitted.includes(member.id),
+      avatarUrl: member.avatarUrl || undefined,
+      linkedGoogle: Boolean(member.userId),
     },
     // Không trả trạng thái đã/chưa đánh giá của từng người – chỉ con số tổng
-    members: members.map((m) => ({ id: m.id, name: m.name, studentId: m.studentId, isLeader: m.isLeader })),
+    members: members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      studentId: m.studentId,
+      isLeader: m.isLeader,
+      avatarUrl: m.avatarUrl || undefined,
+    })),
     submittedCount: submitted.length,
     logs,
     tasks,

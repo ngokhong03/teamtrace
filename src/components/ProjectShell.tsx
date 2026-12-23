@@ -39,7 +39,7 @@ function Frame({ children }: { children: React.ReactNode }) {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Avatar name={data.me.name} size={30} />
+            <Avatar name={data.me.name} src={data.me.avatarUrl} size={30} />
             <span className="hidden text-sm font-medium text-slate-700 md:inline">{data.me.name}</span>
             {data.me.isLeader && <Badge tone="indigo" className="hidden sm:inline-flex">Trưởng nhóm</Badge>}
             <button

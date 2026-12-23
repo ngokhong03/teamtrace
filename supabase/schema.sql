@@ -142,3 +142,14 @@ create table if not exists leader_assessments (
   primary key (project_id, member_id)
 );
 alter table leader_assessments enable row level security;
+
+-- Đăng nhập bằng Google (Supabase Auth) song song với PIN (xem migrations/005_google_auth.sql)
+alter table members add column if not exists user_id uuid;
+alter table members add column if not exists email text not null default '';
+alter table members add column if not exists avatar_url text not null default '';
+create unique index if not exists members_project_user_uidx
+  on members(project_id, user_id)
+  where user_id is not null;
+create index if not exists members_user_id_idx
+  on members(user_id)
+  where user_id is not null;

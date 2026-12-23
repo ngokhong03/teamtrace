@@ -120,7 +120,23 @@ export function Field({
   );
 }
 
-export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
+export function Avatar({ name, src, size = 36 }: { name: string; src?: string; size?: number }) {
+  const [imgErr, setImgErr] = useState(false);
+  useEffect(() => setImgErr(false), [src]);
+  const validSrc = src && /^https?:\/\//i.test(src) && !imgErr ? src : "";
+  if (validSrc) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={validSrc}
+        alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setImgErr(true)}
+        className="shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
   return (
     <span
       className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold", colorFor(name))}

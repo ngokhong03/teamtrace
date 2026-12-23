@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { BarChart3 } from "lucide-react";
+import { useAuth } from "./AuthProvider";
 import JoinForm from "./JoinForm";
 import { Alert, Card, Spinner } from "./ui";
-import { ApiError, api, clearSession, getSession, touchSession, type Session } from "@/lib/client";
+import { ApiError, api, clearSession, getSession, saveSession, touchSession, type Session } from "@/lib/client";
 import type { StateResponse } from "@/lib/types";
 
 interface Ctx {
@@ -27,11 +28,13 @@ export function useProject() {
 type Phase = "loading" | "join" | "ready" | "notfound" | "error";
 
 export default function ProjectProvider({ code, children }: { code: string; children: React.ReactNode }) {
+  const { user: googleUser, loading: authLoading } = useAuth();
   const [phase, setPhase] = useState<Phase>("loading");
   const [session, setSession] = useState<Session | null>(null);
   const [data, setData] = useState<StateResponse | null>(null);
   const [info, setInfo] = useState<{ name: string; course: string } | null>(null);
   const [error, setError] = useState("");
+  const [manualLogout, setManualLogout] = useState(false);
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
 
@@ -39,7 +42,7 @@ export default function ProjectProvider({ code, children }: { code: string; chil
     async (s: Session) => {
       try {
         const d = await api<StateResponse>(`/api/projects/${code}/state`, { session: s });
-        touchSession(code, { projectName: d.project.name });
+        touchSession(code, { projectName: d.project.name, avatarUrl: d.me.avatarUrl });
         setData(d);
         setPhase("ready");
       } catch (e) {
@@ -59,7 +62,7 @@ export default function ProjectProvider({ code, children }: { code: string; chil
     [code]
   );
 
-  // Khởi tạo: có phiên -> tải dữ liệu; chưa có -> hiện form tham gia
+  // Khởi tạo: có phiên local -> tải luôn; nếu đã đăng nhập Google -> thử vào thẳng 1 chạm; chưa có -> hiện form tham gia
   useEffect(() => {
     const s = getSession(code);
     if (s) {
@@ -67,19 +70,64 @@ export default function ProjectProvider({ code, children }: { code: string; chil
       load(s);
       return;
     }
-    api<{ name: string; course: string }>(`/api/projects/${code}`)
-      .then((i) => {
+    if (authLoading) return;
+
+    let cancelled = false;
+
+    async function initWithoutLocalSession() {
+      if (googleUser && !manualLogout) {
+        try {
+          const r = await api<{
+            joined: boolean;
+            memberId?: string;
+            token?: string;
+            name?: string;
+            avatarUrl?: string;
+          }>(`/api/projects/${code}/google-session`, { method: "POST" });
+          if (cancelled) return;
+          if (r.joined && r.memberId && r.token && r.name) {
+            const gs: Session = {
+              memberId: r.memberId,
+              token: r.token,
+              name: r.name,
+              avatarUrl: r.avatarUrl,
+              lastOpenedAt: Date.now(),
+            };
+            saveSession(code, gs);
+            setSession(gs);
+            await load(gs);
+            return;
+          }
+        } catch (e) {
+          if (cancelled) return;
+          if (e instanceof ApiError && e.status === 404) {
+            setPhase("notfound");
+            return;
+          }
+          // Nếu lỗi xác thực tạm thời thì vẫn rơi xuống hiện JoinForm bình thường
+        }
+      }
+
+      try {
+        const i = await api<{ name: string; course: string }>(`/api/projects/${code}`);
+        if (cancelled) return;
         setInfo(i);
         setPhase("join");
-      })
-      .catch((e) => {
+      } catch (e) {
+        if (cancelled) return;
         if (e instanceof ApiError && e.status === 404) setPhase("notfound");
         else {
           setError(e instanceof Error ? e.message : "Lỗi không xác định");
           setPhase("error");
         }
-      });
-  }, [code, load]);
+      }
+    }
+
+    void initWithoutLocalSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [code, load, googleUser, authLoading, manualLogout]);
 
   // Tự làm mới 15s/lần khi tab đang hiển thị
   useEffect(() => {
@@ -96,6 +144,7 @@ export default function ProjectProvider({ code, children }: { code: string; chil
 
   const logout = useCallback(() => {
     clearSession(code);
+    setManualLogout(true);
     setSession(null);
     setData(null);
     setPhase("loading");
@@ -104,6 +153,37 @@ export default function ProjectProvider({ code, children }: { code: string; chil
       .catch(() => setInfo(null))
       .finally(() => setPhase("join"));
   }, [code]);
+
+  const reenterWithGoogle = useCallback(async (): Promise<boolean> => {
+    try {
+      const r = await api<{
+        joined: boolean;
+        memberId?: string;
+        token?: string;
+        name?: string;
+        avatarUrl?: string;
+      }>(`/api/projects/${code}/google-session`, { method: "POST" });
+      if (r.joined && r.memberId && r.token && r.name) {
+        const gs: Session = {
+          memberId: r.memberId,
+          token: r.token,
+          name: r.name,
+          avatarUrl: r.avatarUrl,
+          projectName: info?.name,
+          lastOpenedAt: Date.now(),
+        };
+        setManualLogout(false);
+        saveSession(code, gs);
+        setSession(gs);
+        setPhase("loading");
+        await load(gs);
+        return true;
+      }
+    } catch {
+      /* fallthrough */
+    }
+    return false;
+  }, [code, info?.name, load]);
 
   if (phase === "loading") return <Spinner />;
 
@@ -134,7 +214,9 @@ export default function ProjectProvider({ code, children }: { code: string; chil
           code={code}
           projectName={info?.name ?? "Dự án nhóm"}
           course={info?.course}
+          onGoogleReenter={manualLogout && googleUser ? reenterWithGoogle : undefined}
           onJoined={(s) => {
+            setManualLogout(false);
             setSession(s);
             setPhase("loading");
             load(s);

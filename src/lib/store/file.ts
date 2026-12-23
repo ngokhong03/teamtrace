@@ -3,6 +3,13 @@ import path from "path";
 import { randomUUID } from "crypto";
 import type { Activity, AiAnalysis, LeaderAssessment, Member, Project, Review, Store, Task, TaskNote, WorkLog } from "@/lib/types";
 
+const fullMember = (m: Member): Member => ({
+  ...m,
+  userId: m.userId ?? null,
+  email: m.email ?? "",
+  avatarUrl: m.avatarUrl ?? "",
+});
+
 /** Điền giá trị mặc định cho nhiệm vụ tạo từ phiên bản cũ */
 const fullTask = (t: Task): Task => ({
   ...t,
@@ -116,6 +123,9 @@ export function createFileStore(): Store {
           pinHash: input.pinHash,
           failedAttempts: 0,
           lockedUntil: null,
+          userId: input.userId ?? null,
+          email: input.email ?? "",
+          avatarUrl: input.avatarUrl ?? "",
         };
         db.members.push(member);
         return member;
@@ -128,14 +138,49 @@ export function createFileStore(): Store {
       }),
 
     getMember: (projectId, memberId) =>
-      read((db) => db.members.find((m) => m.projectId === projectId && m.id === memberId) ?? null),
+      read((db) => {
+        const m = db.members.find((x) => x.projectId === projectId && x.id === memberId);
+        return m ? fullMember(m) : null;
+      }),
 
     findMemberByStudentId: (projectId, studentId) =>
-      read(
-        (db) =>
-          db.members.find(
-            (m) => m.projectId === projectId && m.studentId.toLowerCase() === studentId.toLowerCase()
-          ) ?? null
+      read((db) => {
+        const m = db.members.find(
+          (x) => x.projectId === projectId && x.studentId.toLowerCase() === studentId.toLowerCase()
+        );
+        return m ? fullMember(m) : null;
+      }),
+
+    findMemberByUserId: (projectId, userId) =>
+      read((db) => {
+        const m = db.members.find((x) => x.projectId === projectId && x.userId === userId);
+        return m ? fullMember(m) : null;
+      }),
+
+    listUserProjects: (userId) =>
+      read((db) =>
+        db.members
+          .filter((m) => m.userId === userId)
+          .sort((a, b) => b.joinedAt.localeCompare(a.joinedAt))
+          .flatMap((m) => {
+            const p = db.projects.find((x) => x.id === m.projectId);
+            if (!p) return [];
+            return [
+              {
+                code: p.code,
+                projectName: p.name,
+                course: p.course,
+                deadline: p.deadline,
+                memberId: m.id,
+                token: m.token,
+                name: m.name,
+                studentId: m.studentId,
+                isLeader: m.isLeader,
+                avatarUrl: m.avatarUrl ?? "",
+                joinedAt: m.joinedAt,
+              },
+            ];
+          })
       ),
 
     listMembers: (projectId) =>
@@ -143,6 +188,7 @@ export function createFileStore(): Store {
         db.members
           .filter((m) => m.projectId === projectId)
           .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))
+          .map(fullMember)
       ),
 
     addLog: (input, evidenceText) =>
