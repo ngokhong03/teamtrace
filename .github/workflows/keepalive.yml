@@ -1,0 +1,25 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Chạy 3 ngày/lần lúc 02:00 UTC (09:00 giờ VN) để Supabase gói Free không bị tự pause sau 7 ngày.
+    - cron: "0 2 */3 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping TeamTrace API (read-only Supabase query)
+        run: |
+          status=$(curl -sS -o /tmp/resp.json -w "%{http_code}" --retry 3 --retry-delay 5 --max-time 30 \
+            "https://teamtrace-pi.vercel.app/api/projects/594469")
+          echo "HTTP status: $status"
+          cat /tmp/resp.json
+          echo ""
+          if [ "$status" -ne 200 ]; then
+            echo "Keep-alive ping failed with status $status" >&2
+            exit 1
+          fi
